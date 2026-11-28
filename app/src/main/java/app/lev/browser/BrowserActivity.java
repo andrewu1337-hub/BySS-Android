@@ -1090,7 +1090,7 @@ public class BrowserActivity extends Activity {
         moveTaskToBack(true);
     }
 
-    /** Какое приложение открыло ссылку (Gemini, Telegram…), чтобы вернуться именно туда. */
+    /** Какое приложение открыло ссылку (Gemini и др.) (Gemini, Telegram…), чтобы вернуться именно туда. */
     private String caller(Intent i) {
         String p = i.getStringExtra("com.android.browser.application_id");
         if (p != null) return p;
