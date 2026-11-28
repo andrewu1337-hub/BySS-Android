@@ -208,7 +208,8 @@ public class BrowserActivity extends Activity {
         long lb = Prefs.lastBackground();
         int min = Prefs.homeAfterMin();
         boolean playing = mediaTab != null && mediaTab.mediaPlaying;
-        if (!skipHomeOnce && lb > 0 && min > 0 && System.currentTimeMillis() - lb > min * 60_000L && !playing) {
+        boolean justOpened = cur != null && cur.fromApp && System.currentTimeMillis() - cur.openedAt < 10_000;
+        if (!skipHomeOnce && !justOpened && lb > 0 && min > 0 && System.currentTimeMillis() - lb > min * 60_000L && !playing) {
             openHome();
         }
         skipHomeOnce = false;
@@ -617,7 +618,14 @@ public class BrowserActivity extends Activity {
         if (cur == null || address == null) return;
         if (!address.hasFocus()) address.setText(displayAddress(cur));
         boolean web = !cur.isHome() && cur.web != null;
-        Ui.setEnabledLook(btnBack, (web && cur.web.canGoBack()) || (cur.parent != null && tabs.contains(cur.parent)));
+        if (cur.fromApp) {
+            // открыто из другого приложения: «назад» всегда доступна и синяя — ведёт обратно в то приложение
+            Ui.setEnabledLook(btnBack, true);
+            btnBack.setImageTintList(ColorStateList.valueOf(Ui.blue));
+        } else {
+            Ui.setEnabledLook(btnBack, (web && cur.web.canGoBack()) || (cur.parent != null && tabs.contains(cur.parent)));
+            btnBack.setImageTintList(ColorStateList.valueOf(Ui.text));
+        }
         Ui.setEnabledLook(btnFwd, web && cur.web.canGoForward());
         Ui.setEnabledLook(btnReload, web);
         Ui.setEnabledLook(btnTranslate, web);
