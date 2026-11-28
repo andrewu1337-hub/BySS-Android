@@ -39,6 +39,10 @@ final class Tab {
     boolean fromApp;
     /** «Версия для ПК»: сайт видит компьютерный браузер. */
     boolean desktop;
+    /** Скрипт «Версии для ПК» этой вкладки (чтобы снять его при выключении). */
+    androidx.webkit.ScriptHandler desktopScript;
+    /** Пакет приложения, открывшего ссылку. */
+    String callerPkg;
     long openedAt;
     /** Позиция в истории, до которой — только переадресации при открытии. */
     int appBase = -1;

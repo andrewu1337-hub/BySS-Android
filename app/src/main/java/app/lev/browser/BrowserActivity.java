@@ -1011,10 +1011,40 @@ public class BrowserActivity extends Activity {
         s.setUserAgentString(on ? DESKTOP_UA : mobileUa.get(t.web));
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
-        t.web.setInitialScale(on ? 1 : 0);
+        t.web.setInitialScale(0);
+        // сайт должен «увидеть» компьютер ещё до своих скриптов: ширина окна 1280, userAgentData без mobile
+        if (t.desktopScript != null) {
+            try {
+                t.desktopScript.remove();
+            } catch (Exception ignored) {
+            }
+            t.desktopScript = null;
+        }
+        if (on && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                t.desktopScript = WebViewCompat.addDocumentStartJavaScript(t.web, DESKTOP_JS, Collections.singleton("*"));
+            } catch (Exception ignored) {
+            }
+        }
         Toast.makeText(this, on ? "Версия для ПК включена" : "Мобильная версия", Toast.LENGTH_SHORT).show();
-        t.web.reload();
+        String u = t.web.getUrl();
+        t.web.clearCache(false);
+        if (u != null) t.web.loadUrl(u);
+        else t.web.reload();
     }
+
+    private static final String DESKTOP_JS = "(function(){try{"
+            + "var fix=function(){var m=document.querySelector('meta[name=viewport]');"
+            + "if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}"
+            + "m.setAttribute('content','width=1280');};"
+            + "fix();document.addEventListener('DOMContentLoaded',fix);"
+            + "try{Object.defineProperty(navigator,'platform',{get:function(){return 'Win32';}});}catch(e){}"
+            + "try{Object.defineProperty(navigator,'maxTouchPoints',{get:function(){return 0;}});}catch(e){}"
+            + "try{if(navigator.userAgentData){var d={brands:navigator.userAgentData.brands,mobile:false,platform:'Windows',"
+            + "getHighEntropyValues:function(){return Promise.resolve({brands:navigator.userAgentData.brands,mobile:false,platform:'Windows',platformVersion:'10.0.0',model:''});},"
+            + "toJSON:function(){return {brands:this.brands,mobile:false,platform:'Windows'};}};"
+            + "Object.defineProperty(navigator,'userAgentData',{get:function(){return d;}});}}catch(e){}"
+            + "}catch(e){}})();";
 
     private void markAppBase(WebView view) {
         for (Tab t : tabs) {
@@ -1044,7 +1074,29 @@ public class BrowserActivity extends Activity {
             else newHomeTab();
         }
         saveTabs();
+        String pkg = t != null ? t.callerPkg : null;
+        if (pkg != null && !pkg.equals(getPackageName())) {
+            Intent open = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (open != null) {
+                moveTaskToBack(true);
+                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                try {
+                    startActivity(open);
+                    return;
+                } catch (Exception ignored) {
+                }
+            }
+        }
         moveTaskToBack(true);
+    }
+
+    /** Какое приложение открыло ссылку (Gemini, Telegram…), чтобы вернуться именно туда. */
+    private String caller(Intent i) {
+        String p = i.getStringExtra("com.android.browser.application_id");
+        if (p != null) return p;
+        android.net.Uri r = getReferrer();
+        if (r != null && "android-app".equals(r.getScheme())) return r.getHost();
+        return null;
     }
 
     @Override
@@ -1075,6 +1127,7 @@ public class BrowserActivity extends Activity {
         skipHomeOnce = true;
         Tab t = new Tab();
         t.fromApp = true;
+        t.callerPkg = caller(i);
         t.openedAt = System.currentTimeMillis();
         space = null;
         tabs.add(t);
