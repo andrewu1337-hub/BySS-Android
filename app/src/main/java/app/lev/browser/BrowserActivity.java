@@ -502,6 +502,12 @@ public class BrowserActivity extends Activity {
             Haptics.click(v);
             goBack();
         });
+        btnBack.setOnLongClickListener(v -> {
+            Haptics.click(v);
+            Toast.makeText(this, "Выход из браузера", Toast.LENGTH_SHORT).show();
+            leaveToApp();
+            return true;
+        });
         btnFwd = Ui.iconButton(c, R.drawable.ic_forward);
         btnFwd.setOnClickListener(v -> {
             Haptics.click(v);
@@ -942,6 +948,7 @@ public class BrowserActivity extends Activity {
 
     private void goBack() {
         if (cur == null) return;
+        if (backToApp()) return;
         if (cur.web != null && !cur.isHome() && cur.web.canGoBack()) {
             cur.web.goBack();
         } else if (cur.parent != null && tabs.contains(cur.parent)) {
@@ -971,6 +978,7 @@ public class BrowserActivity extends Activity {
             hideKeyboard();
             return;
         }
+        if (backToApp()) return;
         if (cur != null && cur.web != null && !cur.isHome() && cur.web.canGoBack()) {
             cur.web.goBack();
             return;
@@ -980,6 +988,52 @@ public class BrowserActivity extends Activity {
             return;
         }
         moveTaskToBack(true);
+    }
+
+    private void markAppBase(WebView view) {
+        for (Tab t : tabs) {
+            if (t.web == view && t.fromApp && System.currentTimeMillis() - t.openedAt < 4000) {
+                t.appBase = view.copyBackForwardList().getCurrentIndex();
+            }
+        }
+    }
+
+    /** Вкладка из другого приложения и «назад» дальше некуда (только переадресации) — вернуться в то приложение. */
+    private boolean backToApp() {
+        if (cur == null || !cur.fromApp) return false;
+        int idx = cur.web != null ? cur.web.copyBackForwardList().getCurrentIndex() : 0;
+        if (cur.web != null && cur.web.canGoBack() && idx > Math.max(0, cur.appBase)) return false;
+        leaveToApp();
+        return true;
+    }
+
+    /** Закрыть вкладку, открытую приложением, и уйти обратно в это приложение. */
+    private void leaveToApp() {
+        Tab t = cur;
+        if (t != null && t.fromApp) {
+            closeTab(t, false);
+            Tab next = null;
+            for (Tab x : spaceTabs()) next = x;
+            if (next != null) showTab(next);
+            else newHomeTab();
+        }
+        saveTabs();
+        moveTaskToBack(true);
+    }
+
+    @Override
+    public boolean onKeyDown(int code, android.view.KeyEvent e) {
+        if (code == android.view.KeyEvent.KEYCODE_BACK) e.startTracking();
+        return super.onKeyDown(code, e);
+    }
+
+    @Override
+    public boolean onKeyLongPress(int code, android.view.KeyEvent e) {
+        if (code == android.view.KeyEvent.KEYCODE_BACK) {
+            leaveToApp();
+            return true;
+        }
+        return super.onKeyLongPress(code, e);
     }
 
     private boolean handleIntent(Intent i) {
@@ -994,6 +1048,8 @@ public class BrowserActivity extends Activity {
         if (url == null) return false;
         skipHomeOnce = true;
         Tab t = new Tab();
+        t.fromApp = true;
+        t.openedAt = System.currentTimeMillis();
         space = null;
         tabs.add(t);
         cur = null;
@@ -1173,6 +1229,7 @@ public class BrowserActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            markAppBase(view);
             t.url = url;
             t.title = view.getTitle();
             swipe.setRefreshing(false);
@@ -2075,19 +2132,14 @@ public class BrowserActivity extends Activity {
                     asTab == cur ? (asPaused ? "пауза" : "идёт") : null, (Runnable) this::openAutoscroll});
             items.add(new Object[]{R.drawable.ic_copy, "Выделить и скопировать текст", null, (Runnable) this::pageText});
         }
-        items.add(new Object[]{R.drawable.ic_reload, "Обновить браузер", null, (Runnable) () -> Updater.check(this)});
         int dlNow = Downloads.active(this);
         items.add(new Object[]{R.drawable.ic_download, "Скачанные файлы", dlNow > 0 ? "↓ " + dlNow : null,
                 (Runnable) this::openDownloads});
-        items.add(new Object[]{R.drawable.ic_settings, "Доп. настройки", null,
-                (Runnable) () -> startActivity(new Intent(this, SettingsActivity.class))});
         items.add(new Object[]{R.drawable.ic_theme, Ui.dark ? "Светлая тема" : "Тёмная тема", null, (Runnable) () -> {
             Prefs.put("dark", !Ui.dark);
             saveTabs();
             recreate();
         }});
-        String incog = space != null ? Spaces.name(space) : Prefs.incogName();
-        items.add(new Object[]{R.drawable.ic_shield, incog, null, (Runnable) this::openSpaces});
         java.util.Collections.sort(items, (x, y) -> Integer.compare(((String) y[1]).length(), ((String) x[1]).length()));
         for (Object[] it : items) {
             menuItem(panel, (Integer) it[0], (String) it[1], (String) it[2], Ui.text, (Runnable) it[3]);
@@ -2097,6 +2149,12 @@ public class BrowserActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(c, 1));
         lp.setMargins(Ui.dp(c, 16), Ui.dp(c, 6), Ui.dp(c, 16), Ui.dp(c, 6));
         panel.addView(line, lp);
+        // синие — как на ПК: обновления, настройки и режим BySS
+        menuItem(panel, R.drawable.ic_reload, "Проверить обновления", null, Ui.blue, () -> Updater.check(this));
+        menuItem(panel, R.drawable.ic_settings, "Доп. настройки", null, Ui.blue,
+                () -> startActivity(new Intent(this, SettingsActivity.class)));
+        String incog = space != null ? Spaces.name(space) : Prefs.incogName();
+        menuItem(panel, R.drawable.ic_shield, incog, space != null ? "сейчас" : null, Ui.blue, this::openSpaces);
         menuItem(panel, R.drawable.ic_trash, "Удалить все данные", null, Ui.danger, this::confirmWipe);
 
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(Ui.dp(c, 270), -2, Gravity.BOTTOM | Gravity.END);
@@ -2504,15 +2562,15 @@ public class BrowserActivity extends Activity {
                 13, Ui.text2, false);
         about.setPadding(Ui.dp(c, 24), 0, Ui.dp(c, 24), Ui.dp(c, 8));
         list.addView(about);
-        if (space != null) {
-            list.addView(spaceRow(c, R.drawable.ic_back, "Обычный режим", countName(null), () -> {
-                dlg[0].dismiss();
-                switchSpace(null);
-            }, null, null));
-        }
+        View normal = spaceRow(c, R.drawable.ic_back, "Обычный режим" + (space == null ? " · сейчас" : ""), countName(null), () -> {
+            dlg[0].dismiss();
+            if (space != null) switchSpace(null);
+        }, null, null);
+        if (space == null) markActive(normal);
+        list.addView(normal);
         for (Spaces.Space s : Spaces.all()) {
             boolean now = s.id.equals(space);
-            list.addView(spaceRow(c, R.drawable.ic_shield, s.name + (now ? " · сейчас" : ""), countName(s.id), () -> {
+            View r = spaceRow(c, R.drawable.ic_shield, s.name + (now ? " · сейчас" : ""), countName(s.id), () -> {
                 dlg[0].dismiss();
                 if (!now) switchSpace(s.id);
             }, () -> {
@@ -2521,7 +2579,9 @@ public class BrowserActivity extends Activity {
             }, () -> {
                 dlg[0].dismiss();
                 renameSpace(s);
-            }));
+            });
+            if (now) markActive(r);
+            list.addView(r);
         }
         list.addView(spaceRow(c, R.drawable.ic_plus, "Новый режим", null, () -> {
             dlg[0].dismiss();
@@ -2532,6 +2592,21 @@ public class BrowserActivity extends Activity {
         sv.addView(list);
         dlg[0] = new AlertDialog.Builder(this).setTitle(Prefs.incogName()).setView(sv)
                 .setNegativeButton("Закрыть", null).show();
+    }
+
+    /** Подсветить режим, который сейчас используется: синим, как пункты быстрых настроек. */
+    private void markActive(View row) {
+        row.setBackground(Ui.round((Ui.blue & 0x00FFFFFF) | 0x26000000, Ui.dp(this, 14)));
+        tintAll(row, Ui.blue);
+    }
+
+    private void tintAll(View v, int color) {
+        if (v instanceof ImageView) ((ImageView) v).setImageTintList(ColorStateList.valueOf(color));
+        else if (v instanceof TextView) ((TextView) v).setTextColor(color);
+        else if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) tintAll(g.getChildAt(i), color);
+        }
     }
 
     private String countName(String sp) {

@@ -20,7 +20,7 @@ final class Ui {
     private Ui() { }
 
     static boolean dark = true;
-    static int bg, bar, pill, text, text2, line, danger, card, scrim, tile, tileGlyph, ripple, accent;
+    static int bg, bar, pill, text, text2, line, danger, card, scrim, tile, tileGlyph, ripple, accent, blue;
 
     static void apply(boolean isDark) {
         dark = isDark;
@@ -38,6 +38,7 @@ final class Ui {
             tileGlyph = 0xFFE5E5EA;
             ripple = 0x33FFFFFF;
             accent = 0xFFFFFFFF;
+            blue = 0xFF4DA3FF;   // как на ПК
         } else {
             bg = 0xFFFFFFFF;
             bar = 0xFFF6F6F8;
@@ -52,6 +53,7 @@ final class Ui {
             tileGlyph = 0xFF1C1C1E;
             ripple = 0x22000000;
             accent = 0xFF111113;
+            blue = 0xFF0063CC;
         }
     }
 

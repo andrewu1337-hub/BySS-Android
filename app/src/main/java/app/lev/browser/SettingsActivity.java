@@ -491,10 +491,14 @@ public class SettingsActivity extends Activity {
         return "Правил: " + AdBlocker.ruleCount() + " · " + when + " · нажмите, чтобы обновить";
     }
 
-    private static final int[] MINUTES = {5, 10, 15, 30, 60, 0};
+    private static final int[] MINUTES = {5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 0};
 
     private static String minutesName(int m) {
-        return m <= 0 ? "Никогда" : "Через " + m + " мин";
+        if (m <= 0) return "Никогда";
+        if (m < 60) return "Через " + m + " мин";
+        if (m == 1440) return "Через сутки";
+        int h = m / 60;
+        return "Через " + h + (h == 1 ? " час" : h < 5 ? " часа" : " часов");
     }
 
     private void pickHomeAfter() {
