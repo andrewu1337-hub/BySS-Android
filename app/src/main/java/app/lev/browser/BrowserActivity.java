@@ -998,6 +998,24 @@ public class BrowserActivity extends Activity {
         moveTaskToBack(true);
     }
 
+    private static final String DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    private final java.util.Map<WebView, String> mobileUa = new java.util.WeakHashMap<>();
+
+    /** Включить или выключить «Версию для ПК» для вкладки и перезагрузить страницу. */
+    private void setDesktop(Tab t, boolean on) {
+        if (t == null || t.web == null) return;
+        android.webkit.WebSettings s = t.web.getSettings();
+        if (!mobileUa.containsKey(t.web)) mobileUa.put(t.web, s.getUserAgentString());
+        t.desktop = on;
+        s.setUserAgentString(on ? DESKTOP_UA : mobileUa.get(t.web));
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        t.web.setInitialScale(on ? 1 : 0);
+        Toast.makeText(this, on ? "Версия для ПК включена" : "Мобильная версия", Toast.LENGTH_SHORT).show();
+        t.web.reload();
+    }
+
     private void markAppBase(WebView view) {
         for (Tab t : tabs) {
             if (t.web == view && t.fromApp && System.currentTimeMillis() - t.openedAt < 4000) {
@@ -2139,6 +2157,8 @@ public class BrowserActivity extends Activity {
             items.add(new Object[]{R.drawable.ic_autoscroll, "Автоскролл",
                     asTab == cur ? (asPaused ? "пауза" : "идёт") : null, (Runnable) this::openAutoscroll});
             items.add(new Object[]{R.drawable.ic_copy, "Выделить и скопировать текст", null, (Runnable) this::pageText});
+            Tab dt = cur;
+            items.add(new Object[]{R.drawable.ic_screenshot, "Версия для ПК", dt.desktop ? "вкл" : null, (Runnable) () -> setDesktop(dt, !dt.desktop)});
         }
         int dlNow = Downloads.active(this);
         items.add(new Object[]{R.drawable.ic_download, "Скачанные файлы", dlNow > 0 ? "↓ " + dlNow : null,
