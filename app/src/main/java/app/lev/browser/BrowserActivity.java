@@ -995,6 +995,11 @@ public class BrowserActivity extends Activity {
             goBack();
             return;
         }
+        if (!isTaskRoot()) {
+            saveTabs();
+            finish();
+            return;
+        }
         moveTaskToBack(true);
     }
 
@@ -1074,6 +1079,15 @@ public class BrowserActivity extends Activity {
             else newHomeTab();
         }
         saveTabs();
+        // Браузер открыт поверх чужого приложения (в его задаче): закрыть только себя — под ним то приложение.
+        // Иначе moveTaskToBack уносит назад всё приложение, а потом в нём снова всплывает браузер.
+        // Закрываем окно браузера целиком (вкладки сохранены): Android сам покажет приложение, из которого пришли,
+        // и браузер уже не всплывёт внутри него. Если играет музыка/видео — просто уходим в фон.
+        boolean playing = mediaTab != null && mediaTab.mediaPlaying;
+        if (!playing) {
+            finish();
+            return;
+        }
         moveTaskToBack(true);
     }
 
