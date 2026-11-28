@@ -1074,19 +1074,6 @@ public class BrowserActivity extends Activity {
             else newHomeTab();
         }
         saveTabs();
-        String pkg = t != null ? t.callerPkg : null;
-        if (pkg != null && !pkg.equals(getPackageName())) {
-            Intent open = getPackageManager().getLaunchIntentForPackage(pkg);
-            if (open != null) {
-                moveTaskToBack(true);
-                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                try {
-                    startActivity(open);
-                    return;
-                } catch (Exception ignored) {
-                }
-            }
-        }
         moveTaskToBack(true);
     }
 
@@ -2211,7 +2198,7 @@ public class BrowserActivity extends Activity {
                     asTab == cur ? (asPaused ? "пауза" : "идёт") : null, (Runnable) this::openAutoscroll});
             items.add(new Object[]{R.drawable.ic_copy, "Выделить и скопировать текст", null, (Runnable) this::pageText});
             Tab dt = cur;
-            items.add(new Object[]{R.drawable.ic_screenshot, "Версия для ПК", dt.desktop ? "вкл" : null, (Runnable) () -> setDesktop(dt, !dt.desktop)});
+            items.add(new Object[]{R.drawable.ic_desktop, "Версия для ПК", dt.desktop ? "вкл" : null, (Runnable) () -> setDesktop(dt, !dt.desktop)});
         }
         int dlNow = Downloads.active(this);
         items.add(new Object[]{R.drawable.ic_download, "Скачанные файлы", dlNow > 0 ? "↓ " + dlNow : null,
