@@ -1366,6 +1366,11 @@ public class BrowserActivity extends Activity {
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
             Uri u = req.getUrl();
             String sc = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            if (req.isForMainFrame() && req.hasGesture() && t.fromApp) {
+                // сам перешёл по ссылке — дальше обычная вкладка: «назад» листает страницы, а не выкидывает
+                t.fromApp = false;
+                ui.post(() -> { if (t == cur) updateBars(); });
+            }
             if (sc.equals("http") || sc.equals("https")) {
                 if (req.isForMainFrame() && !req.isRedirect()) {
                     String clean = cleanUrl(u.toString());
@@ -1495,6 +1500,7 @@ public class BrowserActivity extends Activity {
         @Override
         public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
             if (!isUserGesture) return false; // всплывающие окна без нажатия — блокируем
+            t.fromApp = false; // открыл новую вкладку со страницы — это уже обычный просмотр
             if (spaceTabs().size() >= Prefs.MAX_TABS) {
                 Toast.makeText(BrowserActivity.this, "Открыто " + Prefs.MAX_TABS + " вкладок — закройте ненужные",
                         Toast.LENGTH_SHORT).show();
