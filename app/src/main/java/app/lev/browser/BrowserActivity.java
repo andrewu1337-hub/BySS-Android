@@ -1014,7 +1014,7 @@ public class BrowserActivity extends Activity {
             hideKeyboard();
             return;
         }
-        if (backToApp()) return;
+        if (atAppStart(cur)) { leaveToApp(); return; } // системный жест «назад» в начале — как в Android: обратно в приложение
         if (cur != null && cur.web != null && !cur.isHome() && cur.web.canGoBack()) {
             cur.web.goBack();
             return;
@@ -1149,9 +1149,10 @@ public class BrowserActivity extends Activity {
     }
 
     /** Вкладка из другого приложения и «назад» дальше некуда (только переадресации) — вернуться в то приложение. */
+    /** Короткое «назад» в начале вкладки из приложения: не выходим, а подсказываем про долгое нажатие. */
     private boolean backToApp() {
         if (!atAppStart(cur)) return false;
-        leaveToApp();
+        Toast.makeText(this, "Удерживай синюю «назад», чтобы вернуться в приложение", Toast.LENGTH_SHORT).show();
         return true;
     }
 

@@ -130,22 +130,8 @@
         return function (arr) { var r = real.apply(this, arguments); try { for (var i = 0; i < arr.length; i++) arr[i] += (rnd(i) - 0.5) * 2e-7; } catch (e) {} return r; };
       });
 
-      // ---- Размеры элементов: субпиксельный сдвиг против хеша шрифтов
-      var shift = (rnd(7) - 0.5) * 0.002;
-      function moved(r) { try { return new W.DOMRect(r.x + shift, r.y + shift, r.width + shift, r.height + shift); } catch (e) { return r; } }
-      if (W.Element) {
-        wrap(W.Element.prototype, 'getBoundingClientRect', function (real) {
-          return function () { return moved(real.apply(this, arguments)); };
-        });
-        wrap(W.Element.prototype, 'getClientRects', function (real) {
-          return function () {
-            var list = real.apply(this, arguments), out = [];
-            for (var i = 0; i < list.length; i++) out.push(moved(list[i]));
-            out.item = function (i) { return out[i] || null; };
-            return out;
-          };
-        });
-      }
+      // Размеры элементов (getBoundingClientRect / getClientRects) не трогаем:
+      // их подмена ломала поля ввода на некоторых сайтах (поиск Google).
 
       // ---- WebRTC: без утечки локального и настоящего IP
       ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCSessionDescription', 'RTCIceCandidate'].forEach(function (n) {
