@@ -110,7 +110,9 @@ public class BrowserActivity extends Activity {
     private TextView tabsBtn;
 
     private PageTranslator translator;
-    private String pageJs, ytJs, asJs;
+    private String pageJs, ytJs, asJs, privacyJs;
+    /** Случайное «зерно» шума для каждого режима BySS на эту сессию. */
+    private final java.util.Map<String, Long> spaceSeeds = new java.util.HashMap<>();
     /** Автоскролл: на какой вкладке идёт, на паузе ли, плашка внизу с кнопками. */
     private Tab asTab;
     private boolean asPaused;
@@ -162,6 +164,7 @@ public class BrowserActivity extends Activity {
 
         AdBlocker.start(this);
         pageJs = asset("js/page.js");
+        privacyJs = asset("js/privacy.js");
         ytJs = asset("js/youtube.js");
         asJs = asset("js/autoscroll.js");
         translator = new PageTranslator(this, asset("js/translate.js"));
@@ -192,6 +195,8 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        // браузер открыли сами (значок, недавние) — вкладки из приложений становятся обычными
+        if (intent == null || Intent.ACTION_MAIN.equals(intent.getAction())) forgetApps();
         handleIntent(intent);
     }
 
@@ -504,6 +509,7 @@ public class BrowserActivity extends Activity {
             goBack();
         });
         btnBack.setOnLongClickListener(v -> {
+            if (cur == null || !cur.fromApp) return false; // выход по долгому нажатию — только для вкладок из приложений
             Haptics.click(v);
             Toast.makeText(this, "Выход из браузера", Toast.LENGTH_SHORT).show();
             leaveToApp();
@@ -618,7 +624,7 @@ public class BrowserActivity extends Activity {
         if (cur == null || address == null) return;
         if (!address.hasFocus()) address.setText(displayAddress(cur));
         boolean web = !cur.isHome() && cur.web != null;
-        if (cur.fromApp) {
+        if (atAppStart(cur)) {
             // открыто из другого приложения: «назад» всегда доступна и синяя — ведёт обратно в то приложение
             Ui.setEnabledLook(btnBack, true);
             btnBack.setImageTintList(ColorStateList.valueOf(Ui.blue));
@@ -768,6 +774,7 @@ public class BrowserActivity extends Activity {
     }
 
     void showTab(Tab t) {
+        if (cur != null && cur != t) cur.fromApp = false; // ушли с вкладки — она уже обычная
         if (cur != null && cur != t) {
             if (asTab != null && asTab != t) stopAutoscroll();
             captureThumb(cur);
@@ -818,8 +825,10 @@ public class BrowserActivity extends Activity {
 
     /** Профиль для вкладки: режим BySS — свой; YouTube — свой; остальное — обычный. */
     private String profileFor(Tab t, String url) {
+        // YouTube и в режимах BySS открывается в общем профиле YouTube: вход, история и рекомендации сохраняются
+        if (wantsYt(url)) return Profiles.YT;
         if (t.space != null) return Profiles.supported() ? Spaces.profile(t.space) : null;
-        return wantsYt(url) ? Profiles.YT : null;
+        return null;
     }
 
     /** Открыть адрес в текущей вкладке (с начальной страницы — в ней же). */
@@ -827,14 +836,16 @@ public class BrowserActivity extends Activity {
         View f = getCurrentFocus();
         if (f instanceof EditText) hideKeyboard();
         if (cur == null) newHomeTab();
+        cur.fromApp = false; // сам ввёл адрес — дальше обычная вкладка
         loadUrl(cur, url);
     }
 
     void loadUrl(Tab t, String url) {
         if (url == null) return;
+        url = cleanUrl(url);
         String h = host(url);
         String profile = profileFor(t, url);
-        if (t.space == null && t.ytProfile && Profiles.belongsToYouTube(h)) profile = Profiles.YT;
+        if (t.ytProfile && Profiles.belongsToYouTube(h)) profile = Profiles.YT;
         if (t.web != null && !java.util.Objects.equals(t.profile, profile)) destroyWeb(t);
         t.url = url;
         t.translated = false;
@@ -853,6 +864,11 @@ public class BrowserActivity extends Activity {
 
     private void closeTab(Tab t, boolean showNext) {
         if (!tabs.contains(t)) return;
+        boolean lastOfSpace = false;
+        if (t.space != null) {
+            lastOfSpace = true;
+            for (Tab x : tabs) if (x != t && t.space.equals(x.space)) lastOfSpace = false;
+        }
         List<Tab> same = new ArrayList<>();
         for (Tab o : tabs) if (java.util.Objects.equals(o.space, t.space)) same.add(o);
         int idx = same.indexOf(t);
@@ -863,6 +879,12 @@ public class BrowserActivity extends Activity {
         deleteThumb(t);
         tabs.remove(t);
         same.remove(t);
+        if (lastOfSpace && Spaces.wipeOnClose(t.space)) {
+            // закрыта последняя вкладка режима: стираем и куки/данные, и отпечаток — сайт видит совсем новый браузер
+            String sp = t.space;
+            spaceSeeds.remove(sp);
+            ui.postDelayed(() -> Profiles.delete(Spaces.profile(sp), ui, 0), 500);
+        }
         thumbs.remove(t.id);
         for (Tab o : tabs) if (o.parent == t) o.parent = null;
         if (t == cur) {
@@ -1010,10 +1032,22 @@ public class BrowserActivity extends Activity {
     /** Включить или выключить «Версию для ПК» для вкладки и перезагрузить страницу. */
     private void setDesktop(Tab t, boolean on) {
         if (t == null || t.web == null) return;
+        t.desktop = on;
+        applyDesktop(t);
+        applyPrivacy(t); // WebGL и прочее должны соответствовать: телефон или ПК
+        Toast.makeText(this, on ? "Версия для ПК включена" : "Мобильная версия", Toast.LENGTH_SHORT).show();
+        String u = t.web.getUrl();
+        t.web.clearCache(false);
+        if (u != null) t.web.loadUrl(u);
+        else t.web.reload();
+    }
+
+    /** Применить к WebView вкладки «Версию для ПК» (или вернуть мобильную) — без перезагрузки. */
+    private void applyDesktop(Tab t) {
+        if (t.web == null) return;
         android.webkit.WebSettings s = t.web.getSettings();
         if (!mobileUa.containsKey(t.web)) mobileUa.put(t.web, s.getUserAgentString());
-        t.desktop = on;
-        s.setUserAgentString(on ? DESKTOP_UA : mobileUa.get(t.web));
+        s.setUserAgentString(t.desktop ? DESKTOP_UA : mobileUa.get(t.web));
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         t.web.setInitialScale(0);
@@ -1025,17 +1059,36 @@ public class BrowserActivity extends Activity {
             }
             t.desktopScript = null;
         }
-        if (on && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        if (t.desktop && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
                 t.desktopScript = WebViewCompat.addDocumentStartJavaScript(t.web, DESKTOP_JS, Collections.singleton("*"));
             } catch (Exception ignored) {
             }
         }
-        Toast.makeText(this, on ? "Версия для ПК включена" : "Мобильная версия", Toast.LENGTH_SHORT).show();
-        String u = t.web.getUrl();
-        t.web.clearCache(false);
-        if (u != null) t.web.loadUrl(u);
-        else t.web.reload();
+    }
+
+    /** Подключить (или пересоздать) защиту от отпечатков для вкладки режима BySS. YouTube — без неё. */
+    private void applyPrivacy(Tab t) {
+        if (t.web == null) return;
+        if (t.privacyScript != null) {
+            try {
+                t.privacyScript.remove();
+            } catch (Exception ignored) {
+            }
+            t.privacyScript = null;
+        }
+        if (t.space == null || t.ytProfile || privacyJs == null) return;
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
+        Long seed = spaceSeeds.get(t.space);
+        if (seed == null) {
+            seed = (long) (new java.security.SecureRandom().nextInt() & 0x7FFFFFFF);
+            spaceSeeds.put(t.space, seed);
+        }
+        String head = "var __BS=" + seed + ";var __BS_DESKTOP=" + t.desktop + ";\n";
+        try {
+            t.privacyScript = WebViewCompat.addDocumentStartJavaScript(t.web, head + privacyJs, Collections.singleton("*"));
+        } catch (Exception ignored) {
+        }
     }
 
     private static final String DESKTOP_JS = "(function(){try{"
@@ -1045,11 +1098,41 @@ public class BrowserActivity extends Activity {
             + "fix();document.addEventListener('DOMContentLoaded',fix);"
             + "try{Object.defineProperty(navigator,'platform',{get:function(){return 'Win32';}});}catch(e){}"
             + "try{Object.defineProperty(navigator,'maxTouchPoints',{get:function(){return 0;}});}catch(e){}"
-            + "try{if(navigator.userAgentData){var d={brands:navigator.userAgentData.brands,mobile:false,platform:'Windows',"
-            + "getHighEntropyValues:function(){return Promise.resolve({brands:navigator.userAgentData.brands,mobile:false,platform:'Windows',platformVersion:'10.0.0',model:''});},"
+            + "try{Object.defineProperty(navigator,'connection',{get:function(){return undefined;}});}catch(e){}"
+            + "try{var bat={charging:true,chargingTime:0,dischargingTime:Infinity,level:1,addEventListener:function(){},removeEventListener:function(){}};"
+            + "navigator.getBattery=function(){return Promise.resolve(bat);};}catch(e){}"
+            + "try{window.ontouchstart=undefined;delete window.ontouchstart;}catch(e){}"
+            + "try{if(navigator.userAgentData){var v='130';navigator.userAgentData.brands.forEach(function(b){if(/Chromium/.test(b.brand))v=b.version;});"
+            + "var br=[{brand:'Google Chrome',version:v},{brand:'Chromium',version:v},{brand:'Not_A Brand',version:'24'}];"
+            + "var d={brands:br,mobile:false,platform:'Windows',"
+            + "getHighEntropyValues:function(){return Promise.resolve({brands:br,fullVersionList:br,mobile:false,platform:'Windows',platformVersion:'10.0.0',architecture:'x86',bitness:'64',model:''});},"
             + "toJSON:function(){return {brands:this.brands,mobile:false,platform:'Windows'};}};"
             + "Object.defineProperty(navigator,'userAgentData',{get:function(){return d;}});}}catch(e){}"
             + "}catch(e){}})();";
+
+    private static final java.util.regex.Pattern TRACK = java.util.regex.Pattern.compile(
+            "^(utm_[a-z_]*|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|yclid|ysclid|msclkid|mc_cid|mc_eid|igshid|_hsenc|_hsmi|twclid|ttclid|li_fat_id|_openstat|vero_id|oly_anon_id|oly_enc_id|rb_clickid|s_cid)$",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** Убрать из адреса метки слежки (utm_*, fbclid, gclid, yclid…). */
+    static String cleanUrl(String url) {
+        try {
+            Uri u = Uri.parse(url);
+            if (u.getQuery() == null) return url;
+            Uri.Builder b = u.buildUpon().clearQuery();
+            boolean changed = false;
+            for (String name : u.getQueryParameterNames()) {
+                if (TRACK.matcher(name).matches()) {
+                    changed = true;
+                    continue;
+                }
+                for (String v : u.getQueryParameters(name)) b.appendQueryParameter(name, v);
+            }
+            return changed ? b.build().toString() : url;
+        } catch (Exception e) {
+            return url;
+        }
+    }
 
     private void markAppBase(WebView view) {
         for (Tab t : tabs) {
@@ -1061,11 +1144,21 @@ public class BrowserActivity extends Activity {
 
     /** Вкладка из другого приложения и «назад» дальше некуда (только переадресации) — вернуться в то приложение. */
     private boolean backToApp() {
-        if (cur == null || !cur.fromApp) return false;
-        int idx = cur.web != null ? cur.web.copyBackForwardList().getCurrentIndex() : 0;
-        if (cur.web != null && cur.web.canGoBack() && idx > Math.max(0, cur.appBase)) return false;
+        if (!atAppStart(cur)) return false;
         leaveToApp();
         return true;
+    }
+
+    /** Вкладка из другого приложения и назад по сайту идти некуда: «назад» вернёт в то приложение. */
+    private boolean atAppStart(Tab t) {
+        if (t == null || !t.fromApp) return false;
+        if (t.web == null || !t.web.canGoBack()) return true;
+        return t.web.copyBackForwardList().getCurrentIndex() <= Math.max(0, t.appBase);
+    }
+
+    private void forgetApps() {
+        for (Tab t : tabs) t.fromApp = false;
+        if (cur != null) updateBars();
     }
 
     /** Закрыть вкладку, открытую приложением, и уйти обратно в это приложение. */
@@ -1108,7 +1201,7 @@ public class BrowserActivity extends Activity {
 
     @Override
     public boolean onKeyLongPress(int code, android.view.KeyEvent e) {
-        if (code == android.view.KeyEvent.KEYCODE_BACK) {
+        if (code == android.view.KeyEvent.KEYCODE_BACK && cur != null && cur.fromApp) {
             leaveToApp();
             return true;
         }
@@ -1169,7 +1262,15 @@ public class BrowserActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setGeolocationEnabled(false);
         s.setSaveFormData(false);
-        s.setUserAgentString(s.getUserAgentString().replace("; wv", "").replace(" Version/4.0", ""));
+        // адреса страниц не отправляются на проверку в Google Safe Browsing
+        if (android.os.Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(false);
+        String baseUa = s.getUserAgentString().replace("; wv", "").replace(" Version/4.0", "");
+        if (t.space != null) {
+            // режимы BySS: без модели телефона, версии Android и номера сборки — как у Chrome с сокращённым User-Agent.
+            // Версия Chrome остаётся настоящей, чтобы совпадать с сетевым отпечатком (TLS/QUIC).
+            baseUa = baseUa.replaceFirst("\\(Linux; Android[^)]*\\)", "(Linux; Android 10; K)");
+        }
+        s.setUserAgentString(baseUa);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, Ui.dark);
         }
@@ -1190,6 +1291,10 @@ public class BrowserActivity extends Activity {
         w.setDownloadListener((url, ua, disposition, mime, length) -> download(url, ua, disposition, mime));
         w.setOnLongClickListener(v -> onLongPress(t));
         t.web = w;
+        t.desktopScript = null;
+        t.privacyScript = null;
+        if (t.desktop) applyDesktop(t); // «Версия для ПК» не сбрасывается при пересоздании WebView
+        applyPrivacy(t);
         trimLiveTabs(t);
     }
 
@@ -1254,7 +1359,14 @@ public class BrowserActivity extends Activity {
             Uri u = req.getUrl();
             String sc = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
             if (sc.equals("http") || sc.equals("https")) {
-                if (req.isForMainFrame() && Profiles.supported() && t.space == null) {
+                if (req.isForMainFrame() && !req.isRedirect()) {
+                    String clean = cleanUrl(u.toString());
+                    if (!clean.equals(u.toString())) {
+                        ui.post(() -> loadUrl(t, clean));
+                        return true;
+                    }
+                }
+                if (req.isForMainFrame() && Profiles.supported()) {
                     String h = u.getHost();
                     boolean toYt = Profiles.isYouTube(h);
                     if ((t.ytProfile && !Profiles.belongsToYouTube(h)) || (!t.ytProfile && toYt)) {
@@ -2758,11 +2870,26 @@ public class BrowserActivity extends Activity {
         FrameLayout box = new FrameLayout(this);
         int pd = Ui.dp(this, 22);
         box.setPadding(pd, Ui.dp(this, 8), pd, 0);
-        box.addView(e);
-        new AlertDialog.Builder(this).setTitle("Название режима").setView(box)
+        android.widget.CheckBox wipe = new android.widget.CheckBox(this);
+        wipe.setText("Очищать данные при закрытии всех вкладок");
+        wipe.setTextColor(Ui.text);
+        wipe.setChecked(Spaces.wipeOnClose(s.id));
+        TextView hint = new TextView(this);
+        hint.setText("Когда закрыта последняя вкладка режима, стираются куки, входы, данные сайтов и отпечаток. "
+                + "Если выключено — всё хранится до удаления режима.");
+        hint.setTextColor(Ui.text2);
+        hint.setTextSize(13);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(e);
+        col.addView(wipe);
+        col.addView(hint);
+        box.addView(col);
+        new AlertDialog.Builder(this).setTitle("Настройки режима").setView(box)
                 .setPositiveButton("Сохранить", (d, w) -> {
                     String n = e.getText().toString().trim();
                     if (!n.isEmpty()) Spaces.rename(s.id, n);
+                    Spaces.setWipeOnClose(s.id, wipe.isChecked());
                     if (s.id.equals(space)) {
                         home.setSpace(Spaces.name(space));
                         updateBars();

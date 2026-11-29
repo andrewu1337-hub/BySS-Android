@@ -92,6 +92,15 @@ final class Spaces {
     }
 
     /** Имя профиля WebView для режима. */
+    /** Очищать данные режима, когда закрыта его последняя вкладка. */
+    static boolean wipeOnClose(String id) {
+        return id != null && Prefs.sp().getBoolean("wipe_close_" + id, false);
+    }
+
+    static void setWipeOnClose(String id, boolean on) {
+        Prefs.put("wipe_close_" + id, on);
+    }
+
     static String profile(String id) {
         return "byss_" + id;
     }

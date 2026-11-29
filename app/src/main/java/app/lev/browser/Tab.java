@@ -41,6 +41,8 @@ final class Tab {
     boolean desktop;
     /** Скрипт «Версии для ПК» этой вкладки (чтобы снять его при выключении). */
     androidx.webkit.ScriptHandler desktopScript;
+    /** Скрипт защиты от отпечатков (режимы BySS): пересоздаётся при смене «Версии для ПК». */
+    androidx.webkit.ScriptHandler privacyScript;
     /** Пакет приложения, открывшего ссылку. */
     String callerPkg;
     long openedAt;

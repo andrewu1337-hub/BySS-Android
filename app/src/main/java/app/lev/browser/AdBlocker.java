@@ -50,6 +50,8 @@ final class AdBlocker {
             "bidswitch.net", "3lift.com", "sharethrough.com", "teads.tv", "bat.bing.com", "clarity.ms",
             "analytics.tiktok.com", "ads-twitter.com", "adform.net", "onesignal.com", "pushwoosh.com",
             "pushengage.com", "pushnami.com", "webpushr.com", "izooto.com", "push.express", "sendpulse.com",
+            "connect.facebook.net", "mc.yandex.com", "metrika.yandex.ru", "fpjs.io", "fpcdn.io", "fpnpmcdn.net",
+            "fingerprint.com", "fingerprintjs.com", "openfpcdn.io", "stats.g.doubleclick.net", "ssl.google-analytics.com",
     };
 
     /** Общие правила скрытия рекламы (на всех сайтах). */
