@@ -197,12 +197,17 @@ public class BrowserActivity extends Activity {
         super.onNewIntent(intent);
         // браузер открыли сами (значок, недавние) — вкладки из приложений становятся обычными
         if (intent == null || Intent.ACTION_MAIN.equals(intent.getAction())) forgetApps();
+        else if (Intent.ACTION_VIEW.equals(intent.getAction())) gotLink = true;
         handleIntent(intent);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        // вернулись в браузер сами (недавние, значок) — ссылки из приложений больше не ведут обратно
+        if (wasStopped && !gotLink) forgetApps();
+        wasStopped = false;
+        gotLink = false;
         if (Prefs.dark() != builtDark) { // тему поменяли в настройках — перестроить окно
             saveTabs();
             recreate();
@@ -254,6 +259,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        wasStopped = true;
         Prefs.put("last_background", System.currentTimeMillis());
         boolean keepMedia = mediaTab != null && mediaTab.mediaPlaying && Prefs.bgPlay();
         if (!keepMedia) {
@@ -1150,6 +1156,8 @@ public class BrowserActivity extends Activity {
     }
 
     /** Вкладка из другого приложения и назад по сайту идти некуда: «назад» вернёт в то приложение. */
+    private boolean wasStopped, gotLink;
+
     private boolean atAppStart(Tab t) {
         if (t == null || !t.fromApp) return false;
         if (t.web == null || !t.web.canGoBack()) return true;
