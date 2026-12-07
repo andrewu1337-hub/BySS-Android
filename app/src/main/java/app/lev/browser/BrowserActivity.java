@@ -277,8 +277,12 @@ public class BrowserActivity extends Activity {
      * открывалась главная (у неё нет WebView), они так и оставались на паузе, и любой сайт
      * «грузился» бесконечно, пока браузер не закроешь. Теперь возобновляем через любую
      * страницу, а если страниц ещё нет — как только первая появится.
+     *
+     * Флаг общий на весь процесс (static), как и сами таймеры: окно браузера закрывается через finish()
+     * («назад» к приложению, из которого открыли ссылку) или пересоздаётся (смена темы), а процесс живёт.
+     * Раньше новое окно не знало, что таймеры на паузе, и сайты висели до следующего сворачивания.
      */
-    private boolean timersPaused;
+    private static boolean timersPaused;
 
     private WebView anyWeb() {
         if (cur != null && cur.web != null) return cur.web;
@@ -1300,6 +1304,8 @@ public class BrowserActivity extends Activity {
         w.setDownloadListener((url, ua, disposition, mime, length) -> download(url, ua, disposition, mime));
         w.setOnLongClickListener(v -> onLongPress(t));
         t.web = w;
+        // первая страница после паузы (например, адрес набран на главной, а все вкладки спали) — снять таймеры с паузы
+        if (!wasStopped) resumeWebTimers();
         t.desktopScript = null;
         t.privacyScript = null;
         if (t.desktop) applyDesktop(t); // «Версия для ПК» не сбрасывается при пересоздании WebView
